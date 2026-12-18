@@ -2,12 +2,14 @@
 # Build Table 3 for every column in the cleaned partnership history.
 library(dplyr)
 library(tidyr)
-library(openxlsx)
-
-partnership_history <- readRDS("output/nshap_par_hisr1234.rds")
+library(flextable)
+library(officer)
+set_flextable_defaults(
+  font.family = "Times New Roman", font.size = 9, padding = 2
+)
 
 #### Missingness by variable ####
-table3 <- partnership_history |>
+readRDS("output/nshap_par_hisr1234.rds") |>
   transmute(
     has_mar, has_coh, mar_ended, coh_ended,
     across(everything(), is.na, .names = "missing_{.col}")
@@ -21,6 +23,7 @@ table3 <- partnership_history |>
       variable %in% c("marbeginm", "marbeginy", "marendm", "marendy",
                       "livebfmr") ~ !has_mar,
       variable %in% c("cobeginm", "cobeginy") ~ !has_coh,
+      # Premarital cohabitation ends at the wedding, so it has no end date.
       variable %in% c("coendm", "coendy") ~ !has_coh | (has_mar & coh_ended),
       TRUE ~ FALSE
     ),
@@ -50,7 +53,7 @@ table3 <- partnership_history |>
       recode(
         variable,
         su_id = "Respondent ID",
-        scid = "Partnership Sequence Number",
+        scid = "Partnership Record Number",
         round = "Last Partnership Update Round",
         mstatus = "Relationship Marital Status",
         marbeginm = "Marriage Begin Month",
@@ -78,69 +81,20 @@ table3 <- partnership_history |>
         part_history_14 = "Partnership History, 14 Categories",
         part_history_11 = "Partnership History, 11 Categories",
         part_history_7 = "Partnership History, 7 Categories",
-        n_othersex_rounds = "Other Sex Partners Reported Across Rounds",
-        status_implied = "Row Implied by Latest Marital Status"
+        status_implied = "Row Added From a Marital-Status Report",
+        lived_together_after_end = "Lived Together After Marriage Ended"
       ),
       variable
     ),
-    .before = 1
+    .before = 1,
+    .keep = "unused"
   ) |>
-  select(-variable)
-
-#### Save Table 3 ####
-workbook <- createWorkbook()
-modifyBaseFont(workbook, fontSize = 10.5, fontName = "Times New Roman")
-addWorksheet(workbook, "Table 3")
-pageSetup(
-  workbook, "Table 3", orientation = "landscape", paperSize = 9,
-  fitToWidth = 1, fitToHeight = 1, printTitleRows = 1,
-  left = 0.35, right = 0.35, top = 0.45, bottom = 0.45,
-  header = 0.2, footer = 0.2
-)
-writeData(
-  workbook, "Table 3", table3,
-  headerStyle = createStyle(
-    textDecoration = "bold", border = "bottom", borderStyle = "thin"
+  flextable() |>
+  colformat_double(digits = 2) |>
+  bold(part = "header") |>
+  width(j = 1, width = 2.9) |>
+  width(j = 2:5, width = 0.9) |>
+  save_as_docx(
+    path = "tables_figures/table3_missingness.docx",
+    pr_section = prop_section(page_size = page_size(width = 8.5, height = 11))
   )
-)
-setColWidths(workbook, "Table 3", cols = 1, widths = 54)
-setColWidths(workbook, "Table 3", cols = 2:ncol(table3), widths = 24)
-setRowHeights(workbook, "Table 3", rows = 1, heights = 45)
-addStyle(
-  workbook, "Table 3",
-  createStyle(wrapText = TRUE, valign = "center"),
-  rows = seq_len(nrow(table3)) + 1,
-  cols = seq_len(ncol(table3)), gridExpand = TRUE, stack = TRUE
-)
-addStyle(
-  workbook, "Table 3", createStyle(numFmt = "0.00"),
-  rows = seq_len(nrow(table3)) + 1, cols = 2:ncol(table3),
-  gridExpand = TRUE, stack = TRUE
-)
-addStyle(
-  workbook, "Table 3",
-  createStyle(border = "bottom", borderStyle = "thin"),
-  rows = nrow(table3) + 1, cols = seq_len(ncol(table3)), stack = TRUE
-)
-writeData(
-  workbook, "Table 3",
-  paste0(
-    "Note: All percentages equal the number of records in the named category divided by ",
-    format(nrow(partnership_history), big.mark = ","),
-    " records, multiplied by 100. ",
-    "Logically not applicable means that the field does not apply to that record type, such as a marriage date on a cohabitation-only row. Relationship ongoing means that an end field is missing because the relevant marriage or cohabitation was still intact at the latest update. ",
-    "Other missing or unavailable means that the field applies, but its missing value is not explained by an ongoing relationship and no usable value is available. The three categories are mutually exclusive and sum to total missingness, apart from rounding. ",
-    "Source: NSHAP Rounds 1-4 partnership history file."
-  ),
-  startRow = nrow(table3) + 3, colNames = FALSE
-)
-mergeCells(workbook, "Table 3", rows = nrow(table3) + 3,
-           cols = seq_len(ncol(table3)))
-addStyle(
-  workbook, "Table 3", createStyle(wrapText = TRUE, valign = "top"),
-  rows = nrow(table3) + 3, cols = 1
-)
-setRowHeights(workbook, "Table 3", rows = nrow(table3) + 3, heights = 90)
-saveWorkbook(
-  workbook, "tables_figures/table3_missingness.xlsx", overwrite = TRUE
-)
